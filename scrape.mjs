@@ -90,11 +90,20 @@ function cleanUrl(u) {
   return u.replace(/&amp;/g, '&').replace(/["'\\).]+$/, '').trim();
 }
 function downloadUrl(u) {
-  if (/[?&]download=1/.test(u)) return u;
+  if (/[?&]download=1/.test(u) || /\.xlsx$/i.test(u)) return u;
   return u + (u.includes('?') ? '&' : '?') + 'download=1';
 }
+// Nuo 2026-12-28 ENA failą laiko savo serveryje (https://www.ena.lt/uploads/.../DK-2026.xlsx),
+// nuoroda vedama per Office peržiūrą (view.officeapps.live.com/...?src=<xlsx>). Ieškoma abiejų variantų.
+const DIRECT_RE = /(?:https?:\/\/(?:www\.)?ena\.lt)?\/uploads\/[^\s"'<>?&]+?\.xlsx/gi;
 function extractLinks(html) {
   const out = new Map();
+  const dec = html.replace(/%3A/gi, ':').replace(/%2F/gi, '/');
+  for (const m of dec.matchAll(DIRECT_RE)) {
+    const url = new URL(m[0], 'https://www.ena.lt').toString();
+    if (out.has(url)) continue;
+    out.set(url, { url, title: decodeURIComponent(url.split('/').pop()), direct: true });
+  }
   const urlRe = new RegExp('https?://' + SP_HOST_RE + '/[^\\s)"\'<>]+', 'g');
   let m;
   while ((m = urlRe.exec(html))) {
@@ -218,11 +227,11 @@ async function main() {
   for (const p of ENA_PAGES) {
     try {
       const l = extractLinks(await fetchText(p));
-      log(`${p} → SharePoint nuorodų: ${l.length}`);
+      log(`${p} → failų nuorodų: ${l.length}`);
       if (l.length) { links = l; pageUsed = p; break; }
     } catch (e) { log(`${p} → ${e.message}`); }
   }
-  if (!links.length) { console.error('KLAIDA: SharePoint nuorodų nerasta nė viename ENA puslapyje'); process.exit(1); }
+  if (!links.length) { console.error('KLAIDA: kainų failo nuorodos nerasta nė viename ENA puslapyje'); process.exit(1); }
 
   let all = [], ok = 0, firstErr = null;
   for (const { url, title } of links.slice(0, MAX_FILES)) {
